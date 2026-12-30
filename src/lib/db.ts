@@ -8,9 +8,10 @@ const globalForDb = globalThis as unknown as {
 
 const pool = globalForDb.connPool ?? mysql.createPool({
   uri: url,
-  connectionLimit: 5, // Reduced limit for serverless environment to prevent exhaustion
+  connectionLimit: 10,
   waitForConnections: true,
   queueLimit: 0,
+  enableKeepAlive: true,
 });
 
 globalForDb.connPool = pool;

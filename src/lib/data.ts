@@ -4,40 +4,77 @@ export async function getDashboardStats(branchId?: string) {
   try {
     const customerWhere = branchId ? "WHERE branchId = ?" : "";
     const transactionWhere = branchId ? "AND branchId = ?" : "";
+    const metalBranchWhere = branchId ? "AND t.branchId = ?" : "";
     const params = branchId ? [branchId] : [];
 
-    // Total Customers
-    const [rows1]: any = await db.query(`SELECT COUNT(*) as total FROM Customer ${customerWhere}`, params);
-    const totalCustomers = rows1[0]?.total || 0;
-    
-    // Customers 24h ago
-    const [rows1Prev]: any = await db.query(`SELECT COUNT(*) as total FROM Customer ${customerWhere ? customerWhere + " AND " : "WHERE "} createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR)`, params);
-    const prevCustomers = rows1Prev[0]?.total || 0;
-    const customerGrowth = prevCustomers === 0 ? (totalCustomers > 0 ? 100 : 0) : ((totalCustomers - prevCustomers) / prevCustomers) * 100;
+    const calcGrowth = (current: number, prev: number) =>
+      prev === 0 ? (current > 0 ? 100 : 0) : ((current - prev) / prev) * 100;
 
-    // Total Weight
-    const [rows2]: any = await db.query(`SELECT SUM(totalWeight) as total FROM Transaction WHERE status = 'COMPLETED' ${transactionWhere}`, params);
-    const totalWeight = rows2[0]?.total || 0;
-    
-    // Weight 24h ago
-    const [rows2Prev]: any = await db.query(`SELECT SUM(totalWeight) as total FROM Transaction WHERE status = 'COMPLETED' AND createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) ${transactionWhere}`, params);
-    const prevWeight = rows2Prev[0]?.total || 0;
-    const weightGrowth = prevWeight === 0 ? (totalWeight > 0 ? 100 : 0) : ((totalWeight - prevWeight) / prevWeight) * 100;
+    // Run all stats queries in parallel (combining current + 24h-ago per table)
+    const [
+      [customerRows],
+      [txRows],
+      [metalRows],
+    ]: any = await Promise.all([
+      db.query(
+        `SELECT
+          COUNT(*) as totalCustomers,
+          SUM(CASE WHEN createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN 1 ELSE 0 END) as prevCustomers
+        FROM Customer ${customerWhere}`,
+        params
+      ),
+      db.query(
+        `SELECT
+          COALESCE(SUM(totalWeight), 0) as totalWeight,
+          COALESCE(SUM(CASE WHEN createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN totalWeight ELSE 0 END), 0) as prevWeight,
+          COALESCE(SUM(finalAmount), 0) as totalPayout,
+          COALESCE(SUM(CASE WHEN createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN finalAmount ELSE 0 END), 0) as prevPayout
+        FROM Transaction
+        WHERE status = 'COMPLETED' ${transactionWhere}`,
+        params
+      ),
+      db.query(
+        `SELECT
+          COALESCE(SUM(CASE WHEN gi.goldType = 'GOLD' THEN gi.grossWeight ELSE 0 END), 0) as goldWeight,
+          COALESCE(SUM(CASE WHEN gi.goldType = 'GOLD' AND t.createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN gi.grossWeight ELSE 0 END), 0) as prevGoldWeight,
+          COALESCE(SUM(CASE WHEN gi.goldType = 'SILVER' THEN gi.grossWeight ELSE 0 END), 0) as silverWeight,
+          COALESCE(SUM(CASE WHEN gi.goldType = 'SILVER' AND t.createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN gi.grossWeight ELSE 0 END), 0) as prevSilverWeight
+        FROM GoldItem gi
+        JOIN Transaction t ON gi.transactionId = t.id
+        WHERE t.status = 'COMPLETED' ${metalBranchWhere}`,
+        params
+      ),
+    ]);
 
-    // Total Payout
-    const [rows3]: any = await db.query(`SELECT SUM(finalAmount) as total FROM Transaction WHERE status = 'COMPLETED' ${transactionWhere}`, params);
-    const totalPayout = rows3[0]?.total || 0;
-    
-    // Payout 24h ago
-    const [rows3Prev]: any = await db.query(`SELECT SUM(finalAmount) as total FROM Transaction WHERE status = 'COMPLETED' AND createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) ${transactionWhere}`, params);
-    const prevPayout = rows3Prev[0]?.total || 0;
-    const payoutGrowth = prevPayout === 0 ? (totalPayout > 0 ? 100 : 0) : ((totalPayout - prevPayout) / prevPayout) * 100;
+    const totalCustomers = Number(customerRows[0]?.totalCustomers || 0);
+    const prevCustomers = Number(customerRows[0]?.prevCustomers || 0);
+    const customerGrowth = calcGrowth(totalCustomers, prevCustomers);
+
+    const totalWeight = Number(txRows[0]?.totalWeight || 0);
+    const prevWeight = Number(txRows[0]?.prevWeight || 0);
+    const weightGrowth = calcGrowth(totalWeight, prevWeight);
+
+    const totalPayout = Number(txRows[0]?.totalPayout || 0);
+    const prevPayout = Number(txRows[0]?.prevPayout || 0);
+    const payoutGrowth = calcGrowth(totalPayout, prevPayout);
+
+    const goldWeight = Number(metalRows[0]?.goldWeight || 0);
+    const prevGoldWeight = Number(metalRows[0]?.prevGoldWeight || 0);
+    const goldWeightGrowth = calcGrowth(goldWeight, prevGoldWeight);
+
+    const silverWeight = Number(metalRows[0]?.silverWeight || 0);
+    const prevSilverWeight = Number(metalRows[0]?.prevSilverWeight || 0);
+    const silverWeightGrowth = calcGrowth(silverWeight, prevSilverWeight);
 
     return {
       totalCustomers: totalCustomers || 0,
       customerGrowth: customerGrowth.toFixed(1),
       totalWeight: (totalWeight || 0).toFixed(2),
       weightGrowth: weightGrowth.toFixed(1),
+      goldWeight: goldWeight.toFixed(2),
+      goldWeightGrowth: goldWeightGrowth.toFixed(1),
+      silverWeight: silverWeight.toFixed(2),
+      silverWeightGrowth: silverWeightGrowth.toFixed(1),
       totalPayout: (totalPayout || 0).toLocaleString('en-IN', {
         maximumFractionDigits: 0,
         style: 'currency',
@@ -52,6 +89,10 @@ export async function getDashboardStats(branchId?: string) {
       customerGrowth: "0",
       totalWeight: "0.00",
       weightGrowth: "0",
+      goldWeight: "0.00",
+      goldWeightGrowth: "0",
+      silverWeight: "0.00",
+      silverWeightGrowth: "0",
       totalPayout: "₹0",
       payoutGrowth: "0",
     };
@@ -94,8 +135,8 @@ export async function getRecentTransactions(branchId?: string) {
 
 export async function getCustomers(branchId?: string) {
   try {
-    if (branchId) {
-      const [rows] = await db.query(`
+    const query = branchId
+      ? `
         SELECT c.*, 
                COALESCE(SUM(t.finalAmount), 0) as totalAmount,
                COUNT(t.id) as transactionCount,
@@ -105,21 +146,51 @@ export async function getCustomers(branchId?: string) {
         WHERE c.branchId = ?
         GROUP BY c.id
         ORDER BY c.createdAt DESC
-      `, [branchId]);
-      return rows as any[];
+      `
+      : `
+        SELECT c.*, 
+               COALESCE(SUM(t.finalAmount), 0) as totalAmount,
+               COUNT(t.id) as transactionCount,
+               GROUP_CONCAT(DISTINCT t.paymentMethod SEPARATOR ', ') as paymentMethods
+        FROM Customer c
+        LEFT JOIN \`Transaction\` t ON c.id = t.customerId AND t.status = 'COMPLETED'
+        GROUP BY c.id
+        ORDER BY c.createdAt DESC
+      `;
+
+    const [[rows], [allTxCounts]] = await Promise.all([
+      db.query(query, branchId ? [branchId] : []),
+      db.query(`
+        SELECT t.customerId, c.aadhaarNumber, COUNT(t.id) as cnt
+        FROM \`Transaction\` t
+        JOIN Customer c ON t.customerId = c.id
+        WHERE t.status = 'COMPLETED'
+        GROUP BY t.customerId, c.aadhaarNumber
+      `),
+    ]);
+    const customers = rows as any[];
+
+    const countByAadhaar = new Map<string, number>();
+    const countByCustomerId = new Map<string, number>();
+    for (const row of allTxCounts as any[]) {
+      const cnt = Number(row.cnt || 0);
+      countByCustomerId.set(row.customerId, (countByCustomerId.get(row.customerId) || 0) + cnt);
+      if (row.aadhaarNumber && String(row.aadhaarNumber).trim() !== "") {
+        const key = String(row.aadhaarNumber).trim();
+        countByAadhaar.set(key, (countByAadhaar.get(key) || 0) + cnt);
+      }
     }
-    
-    const [rows] = await db.query(`
-      SELECT c.*, 
-             COALESCE(SUM(t.finalAmount), 0) as totalAmount,
-             COUNT(t.id) as transactionCount,
-             GROUP_CONCAT(DISTINCT t.paymentMethod SEPARATOR ', ') as paymentMethods
-      FROM Customer c
-      LEFT JOIN \`Transaction\` t ON c.id = t.customerId AND t.status = 'COMPLETED'
-      GROUP BY c.id
-      ORDER BY c.createdAt DESC
-    `);
-    return rows as any[];
+
+    return customers.map((c) => {
+      const aadhaarKey = c.aadhaarNumber ? String(c.aadhaarNumber).trim() : "";
+      const allBranchCount = aadhaarKey
+        ? (countByAadhaar.get(aadhaarKey) ?? Number(c.transactionCount || 0))
+        : (countByCustomerId.get(c.id) ?? Number(c.transactionCount || 0));
+      return {
+        ...c,
+        allBranchTransactionCount: allBranchCount,
+      };
+    });
   } catch (error) {
     console.error("Error fetching customers:", error);
     return [];
@@ -178,39 +249,33 @@ export async function getUsers(branchId?: string) {
 
 export async function getAllTransactions(branchId?: string) {
   try {
-    const whereClause = branchId ? "WHERE c.branchId = ?" : "";
+    const whereClause = branchId ? "WHERE t.branchId = ?" : "";
     const params = branchId ? [branchId] : [];
     const [rows] = await db.query(`
       SELECT 
         t.*, 
-        c.fullName as customerName, 
+        COALESCE(c.fullName, 'Unknown Customer') as customerName, 
         c.customerCode,
         c.aadhaarNumber,
         c.mobile,
         b.googleReviewUrl,
-        (
-          SELECT GROUP_CONCAT(CONCAT(gi.ornamentName, ' (', gi.goldType, ')') SEPARATOR ', ')
-          FROM GoldItem gi
-          WHERE gi.transactionId = t.id
-        ) as ornaments,
-        (
-          SELECT GROUP_CONCAT(CONCAT(gi.purity, '%') SEPARATOR ', ')
-          FROM GoldItem gi
-          WHERE gi.transactionId = t.id
-        ) as purities,
-        (
-          SELECT COALESCE(SUM(gi.grossWeight), 0)
-          FROM GoldItem gi
-          WHERE gi.transactionId = t.id AND gi.goldType = 'GOLD'
-        ) as goldWeight,
-        (
-          SELECT COALESCE(SUM(gi.grossWeight), 0)
-          FROM GoldItem gi
-          WHERE gi.transactionId = t.id AND gi.goldType = 'SILVER'
-        ) as silverWeight
+        gi_agg.ornaments,
+        gi_agg.purities,
+        COALESCE(gi_agg.goldWeight, 0) as goldWeight,
+        COALESCE(gi_agg.silverWeight, 0) as silverWeight
       FROM Transaction t
-      JOIN Customer c ON t.customerId = c.id
+      LEFT JOIN Customer c ON t.customerId = c.id
       LEFT JOIN Branch b ON t.branchId = b.id
+      LEFT JOIN (
+        SELECT
+          transactionId,
+          GROUP_CONCAT(CONCAT(ornamentName, ' (', goldType, ')') SEPARATOR ', ') as ornaments,
+          GROUP_CONCAT(CONCAT(purity, '%') SEPARATOR ', ') as purities,
+          SUM(CASE WHEN goldType = 'GOLD' THEN grossWeight ELSE 0 END) as goldWeight,
+          SUM(CASE WHEN goldType = 'SILVER' THEN grossWeight ELSE 0 END) as silverWeight
+        FROM GoldItem
+        GROUP BY transactionId
+      ) gi_agg ON gi_agg.transactionId = t.id
       ${whereClause}
       ORDER BY t.createdAt DESC
     `, params);

@@ -117,7 +117,7 @@
 }
 
 @utility premium-card {
-  @apply glass rounded-2xl p-6 premium-shadow transition-all duration-300 hover:scale-[1.01] hover:premium-shadow;
+  @apply glass rounded-2xl p-6 premium-shadow transition-all duration-300 hover:premium-shadow;
 }
 
 @utility btn-primary {

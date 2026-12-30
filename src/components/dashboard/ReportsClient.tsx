@@ -8,6 +8,8 @@ import {
   Calendar, 
   DollarSign, 
   Scale, 
+  Coins,
+  Gem,
   Users, 
   CheckCircle,
   Clock,
@@ -21,6 +23,10 @@ interface ReportsClientProps {
     customerGrowth: string;
     totalWeight: string;
     weightGrowth: string;
+    goldWeight?: string;
+    goldWeightGrowth?: string;
+    silverWeight?: string;
+    silverWeightGrowth?: string;
     totalPayout: string;
     payoutGrowth: string;
   };
@@ -90,13 +96,15 @@ export default function ReportsClient({
   });
 
   // Calculate totals from filtered transactions
-  const filteredTotalPayout = filteredTxns
-    .filter(tx => tx.status === "COMPLETED")
+  const completedFilteredTxns = filteredTxns.filter(tx => tx.status === "COMPLETED");
+  const filteredTotalPayout = completedFilteredTxns
     .reduce((sum, tx) => sum + (parseFloat(tx.finalAmount) || 0), 0);
   
-  const filteredTotalWeight = filteredTxns
-    .filter(tx => tx.status === "COMPLETED")
-    .reduce((sum, tx) => sum + (parseFloat(tx.totalWeight) || 0), 0);
+  const filteredGoldWeight = completedFilteredTxns
+    .reduce((sum, tx) => sum + (parseFloat(tx.goldWeight) || 0), 0);
+
+  const filteredSilverWeight = completedFilteredTxns
+    .reduce((sum, tx) => sum + (parseFloat(tx.silverWeight) || 0), 0);
 
   const filteredTotalTxns = filteredTxns.length;
   
@@ -270,7 +278,7 @@ export default function ReportsClient({
       </div>
 
       {/* Scoped Stats Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-6">
         {/* Payout */}
         <div className="premium-card">
           <div className="flex justify-between items-start mb-4">
@@ -293,25 +301,47 @@ export default function ReportsClient({
           </h3>
         </div>
 
-        {/* Gold Weight */}
+        {/* Gold Purchased */}
         <div className="premium-card">
           <div className="flex justify-between items-start mb-4">
             <div className="p-3 rounded-2xl bg-amber-500/10 text-amber-500">
-              <Scale className="w-6 h-6" />
+              <Coins className="w-6 h-6" />
             </div>
-            {parseFloat(stats.weightGrowth) >= 0 ? (
+            {parseFloat(stats.goldWeightGrowth ?? stats.weightGrowth) >= 0 ? (
               <span className="text-xs font-bold text-green-600 bg-green-50 dark:bg-green-950/20 px-2.5 py-1 rounded-lg flex items-center gap-1">
-                <TrendingUp className="w-3.5 h-3.5" /> +{stats.weightGrowth}%
+                <TrendingUp className="w-3.5 h-3.5" /> +{stats.goldWeightGrowth ?? stats.weightGrowth}%
               </span>
             ) : (
               <span className="text-xs font-bold text-red-600 bg-red-50 dark:bg-red-950/20 px-2.5 py-1 rounded-lg flex items-center gap-1">
-                <TrendingDown className="w-3.5 h-3.5" /> {stats.weightGrowth}%
+                <TrendingDown className="w-3.5 h-3.5" /> {stats.goldWeightGrowth ?? stats.weightGrowth}%
               </span>
             )}
           </div>
-          <p className="text-slate-500 dark:text-slate-400 text-xs font-bold uppercase tracking-wider">Total Scoped Weight</p>
+          <p className="text-slate-500 dark:text-slate-400 text-xs font-bold uppercase tracking-wider">Gold Purchased</p>
           <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
-            {(filteredTotalWeight).toFixed(2)}g
+            {filteredGoldWeight.toFixed(2)}g
+          </h3>
+        </div>
+
+        {/* Silver Purchased */}
+        <div className="premium-card">
+          <div className="flex justify-between items-start mb-4">
+            <div className="p-3 rounded-2xl bg-slate-500/10 text-slate-500 dark:text-slate-300">
+              <Gem className="w-6 h-6" />
+            </div>
+            {parseFloat(stats.silverWeightGrowth ?? "0") >= 0 ? (
+              <span className="text-xs font-bold text-green-600 bg-green-50 dark:bg-green-950/20 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                <TrendingUp className="w-3.5 h-3.5" /> +{stats.silverWeightGrowth ?? "0"}%
+              </span>
+            ) : (
+              <span className="text-xs font-bold text-red-600 bg-red-50 dark:bg-red-950/20 px-2.5 py-1 rounded-lg flex items-center gap-1">
+                <TrendingDown className="w-3.5 h-3.5" /> {stats.silverWeightGrowth ?? "0"}%
+              </span>
+            )}
+          </div>
+          <p className="text-slate-500 dark:text-slate-400 text-xs font-bold uppercase tracking-wider">Silver Purchased</p>
+          <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
+            {filteredSilverWeight.toFixed(2)}g
           </h3>
         </div>
 
@@ -472,12 +502,13 @@ export default function ReportsClient({
           <div className="space-y-5 flex-1 overflow-y-auto max-h-60 custom-scrollbar pr-1">
             {branches.map(branch => {
               const branchTxns = transactions.filter(t => t.branchId === branch.id);
-              const branchPayout = branchTxns
-                .filter(t => t.status === "COMPLETED")
+              const branchCompletedTxns = branchTxns.filter(t => t.status === "COMPLETED");
+              const branchPayout = branchCompletedTxns
                 .reduce((s, t) => s + (parseFloat(t.finalAmount) || 0), 0);
-              const branchWeight = branchTxns
-                .filter(t => t.status === "COMPLETED")
-                .reduce((s, t) => s + (parseFloat(t.totalWeight) || 0), 0);
+              const branchGoldWeight = branchCompletedTxns
+                .reduce((s, t) => s + (parseFloat(t.goldWeight) || 0), 0);
+              const branchSilverWeight = branchCompletedTxns
+                .reduce((s, t) => s + (parseFloat(t.silverWeight) || 0), 0);
 
               const percent = filteredTotalPayout > 0 
                 ? ((branchPayout / filteredTotalPayout) * 100).toFixed(0) 
@@ -497,7 +528,7 @@ export default function ReportsClient({
                   </div>
                   <div className="flex justify-between items-center text-[10px] text-slate-400 font-mono">
                     <span>₹{branchPayout.toLocaleString('en-IN')}</span>
-                    <span>{branchWeight.toFixed(1)}g</span>
+                    <span>G: {branchGoldWeight.toFixed(1)}g • S: {branchSilverWeight.toFixed(1)}g</span>
                   </div>
                 </div>
               );

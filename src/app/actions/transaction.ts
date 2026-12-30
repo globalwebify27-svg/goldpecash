@@ -555,3 +555,47 @@ export async function getPublicTransaction(txnId: string) {
   }
 }
 
+export async function getCustomerTransactionHistory(customerId: string, aadhaarNumber?: string) {
+  try {
+    const cleanAadhaar = aadhaarNumber && aadhaarNumber.trim() !== "" ? aadhaarNumber.trim() : null;
+    const whereClause = cleanAadhaar
+      ? "(t.customerId = ? OR c.aadhaarNumber = ?)"
+      : "t.customerId = ?";
+    const params = cleanAadhaar ? [customerId, cleanAadhaar] : [customerId];
+
+    const [rows] = await db.query(
+      `SELECT
+        t.id,
+        t.transactionNumber,
+        t.status,
+        t.finalAmount,
+        t.totalWeight,
+        t.paymentMethod,
+        t.createdAt,
+        t.branchId,
+        COALESCE(b.name, 'Unknown Branch') as branchName,
+        (
+          SELECT COALESCE(SUM(gi.grossWeight), 0)
+          FROM GoldItem gi
+          WHERE gi.transactionId = t.id AND gi.goldType = 'GOLD'
+        ) as goldWeight,
+        (
+          SELECT COALESCE(SUM(gi.grossWeight), 0)
+          FROM GoldItem gi
+          WHERE gi.transactionId = t.id AND gi.goldType = 'SILVER'
+        ) as silverWeight
+      FROM \`Transaction\` t
+      JOIN Customer c ON t.customerId = c.id
+      LEFT JOIN Branch b ON t.branchId = b.id
+      WHERE ${whereClause}
+      ORDER BY t.createdAt DESC`,
+      params
+    );
+
+    return { success: true, transactions: rows as any[] };
+  } catch (error: any) {
+    console.error("Error fetching customer transaction history:", error);
+    return { success: false, transactions: [], error: error.message };
+  }
+}
+

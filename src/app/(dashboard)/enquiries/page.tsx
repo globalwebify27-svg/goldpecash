@@ -22,7 +22,7 @@ export default async function EnquiriesPage() {
         <AddEnquiryButton branchId={userBranchId} userId={session?.user?.id} />
       </div>
 
-      <EnquirySection enquiries={enquiries} />
+      <EnquirySection enquiries={enquiries} userRole={userRole} />
     </div>
   );
 }

@@ -26,6 +26,7 @@ export async function saveEnquiry(data: { name: string, mobile: string, message:
     );
 
     revalidatePath("/dashboard");
+    revalidatePath("/enquiries");
     return { success: true, id };
   } catch (error: any) {
     console.error("Error saving enquiry:", error);
@@ -41,9 +42,69 @@ export async function updateEnquiryStatus(id: string, status: string) {
     );
 
     revalidatePath("/dashboard");
+    revalidatePath("/enquiries");
     return { success: true };
   } catch (error: any) {
     console.error("Error updating enquiry status:", error);
+    return { success: false, error: error.message };
+  }
+}
+
+export async function updateEnquiry(
+  id: string,
+  data: { name: string; mobile: string; message: string }
+) {
+  try {
+    const session = await auth();
+    if (!session?.user) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    const userRole = (session.user as any)?.role;
+    const userBranchId = (session.user as any)?.branchId;
+    const name = data.name.trim();
+    const mobile = data.mobile.trim();
+    const message = data.message.trim();
+
+    if (!name || !mobile || !message) {
+      return { success: false, error: "Name, mobile, and message are required." };
+    }
+
+    if (userRole === "SUPER_ADMIN") {
+      await db.query(
+        "UPDATE Enquiry SET name = ?, mobile = ?, message = ?, updatedAt = NOW(3) WHERE id = ?",
+        [name, mobile, message, id]
+      );
+    } else {
+      await db.query(
+        "UPDATE Enquiry SET name = ?, mobile = ?, message = ?, updatedAt = NOW(3) WHERE id = ? AND branchId = ?",
+        [name, mobile, message, id, userBranchId]
+      );
+    }
+
+    revalidatePath("/dashboard");
+    revalidatePath("/enquiries");
+    return { success: true };
+  } catch (error: any) {
+    console.error("Error updating enquiry:", error);
+    return { success: false, error: error.message };
+  }
+}
+
+export async function deleteEnquiry(id: string) {
+  try {
+    const session = await auth();
+    if (!session?.user || (session.user as any)?.role !== "SUPER_ADMIN") {
+      return { success: false, error: "Unauthorized: Only Super Admin can delete enquiries." };
+    }
+
+    await db.query("DELETE FROM Enquiry WHERE id = ?", [id]);
+
+    revalidatePath("/dashboard");
+    revalidatePath("/enquiries");
+    return { success: true };
+  } catch (error: any) {
+    console.error("Error deleting enquiry:", error);
     return { success: false, error: error.message };
   }
 }

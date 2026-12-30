@@ -1,6 +1,7 @@
 import { 
   Users, 
   Coins, 
+  Gem,
   TrendingUp, 
   ArrowUpRight, 
   ArrowDownRight,
@@ -42,10 +43,17 @@ export default async function DashboardPage() {
     },
     { 
       name: "Gold Purchased", 
-      value: `${statsData.totalWeight} g`, 
-      change: `${parseFloat(statsData.weightGrowth) >= 0 ? '+' : ''}${statsData.weightGrowth}%`, 
-      trendingUp: parseFloat(statsData.weightGrowth) >= 0, 
+      value: `${statsData.goldWeight} g`, 
+      change: `${parseFloat(statsData.goldWeightGrowth) >= 0 ? '+' : ''}${statsData.goldWeightGrowth}%`, 
+      trendingUp: parseFloat(statsData.goldWeightGrowth) >= 0, 
       icon: Coins 
+    },
+    { 
+      name: "Silver Purchased", 
+      value: `${statsData.silverWeight} g`, 
+      change: `${parseFloat(statsData.silverWeightGrowth) >= 0 ? '+' : ''}${statsData.silverWeightGrowth}%`, 
+      trendingUp: parseFloat(statsData.silverWeightGrowth) >= 0, 
+      icon: Gem 
     },
     { 
       name: "Total Payout", 
@@ -75,7 +83,7 @@ export default async function DashboardPage() {
         <AddEnquiryButton branchId={userBranchId} userId={session?.user?.id} />
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         {stats.map((stat) => (
           <div key={stat.name} className="premium-card relative overflow-hidden group">
             <div className="flex justify-between items-start mb-4">

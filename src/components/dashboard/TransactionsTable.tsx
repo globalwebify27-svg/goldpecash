@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { 
   Search, 
   Filter, 
@@ -29,9 +29,11 @@ export default function TransactionsTable({ transactions, branches, userRole, us
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [showFilters, setShowFilters] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const PAGE_SIZE = 50;
 
   // Filter logic
-  const filteredTransactions = transactions.filter((tx) => {
+  const filteredTransactions = useMemo(() => transactions.filter((tx) => {
     // 1. Search Query
     const query = searchQuery.toLowerCase().trim();
     const matchesSearch = !query || 
@@ -62,7 +64,15 @@ export default function TransactionsTable({ transactions, branches, userRole, us
     }
 
     return matchesSearch && matchesStatus && matchesBranch && matchesDate;
-  });
+  }), [transactions, searchQuery, statusFilter, selectedBranchId, startDate, endDate]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, statusFilter, selectedBranchId, startDate, endDate]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredTransactions.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedTransactions = filteredTransactions.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const formatWeight = (tx: any, isCsv: boolean = false) => {
     const gW = parseFloat(tx.goldWeight) || 0;
@@ -259,7 +269,7 @@ Thank you for choosing Gold Pe Cash!`;
 
       {/* Mobile Card View */}
       <div className="md:hidden space-y-4 p-4 bg-slate-50/50 dark:bg-slate-900/10">
-        {filteredTransactions.length > 0 ? filteredTransactions.map((tx) => (
+        {paginatedTransactions.length > 0 ? paginatedTransactions.map((tx) => (
           <div key={tx.id} className="premium-card p-4 space-y-3 bg-white dark:bg-slate-900 border border-slate-100 dark:border-slate-800">
             <div className="flex justify-between items-start">
               <div>
@@ -328,7 +338,7 @@ Thank you for choosing Gold Pe Cash!`;
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800 text-sm">
-            {filteredTransactions.length > 0 ? filteredTransactions.map((tx) => (
+            {paginatedTransactions.length > 0 ? paginatedTransactions.map((tx) => (
               <tr key={tx.id} className="hover:bg-slate-50 dark:hover:bg-slate-900/50 transition-all group">
                 <td className="px-6 py-4">
                   <p className="font-mono font-bold text-slate-900 dark:text-white">{tx.transactionNumber}</p>
@@ -392,8 +402,31 @@ Thank you for choosing Gold Pe Cash!`;
         </table>
       </div>
 
-      <div className="p-6 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-sm">
-        <p className="text-slate-500">Showing {filteredTransactions.length} of {transactions.length} entries</p>
+      <div className="p-6 border-t border-slate-100 dark:border-slate-800 flex flex-col sm:flex-row justify-between items-center gap-4 text-sm">
+        <p className="text-slate-500">
+          Showing {filteredTransactions.length === 0 ? 0 : (safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, filteredTransactions.length)} of {filteredTransactions.length} entries
+        </p>
+        {totalPages > 1 && (
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              disabled={safePage === 1}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all"
+            >
+              Previous
+            </button>
+            <span className="text-xs font-semibold text-slate-500 px-2">
+              Page {safePage} of {totalPages}
+            </span>
+            <button
+              onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+              disabled={safePage === totalPages}
+              className="px-3 py-1.5 rounded-lg border border-slate-200 dark:border-slate-800 text-xs font-semibold disabled:opacity-40 hover:bg-slate-50 dark:hover:bg-slate-800 transition-all"
+            >
+              Next
+            </button>
+          </div>
+        )}
       </div>
     </div>
   );

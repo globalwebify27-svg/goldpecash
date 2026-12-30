@@ -2,8 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
-import { X, User, Phone, Mail, CreditCard, MapPin, Calendar, ShieldAlert, Edit2, Save, Loader2, AlertCircle, CheckCircle2 } from "lucide-react";
-import { updateCustomerDetails } from "@/app/actions/transaction";
+import { X, User, Phone, Mail, CreditCard, MapPin, Calendar, ShieldAlert, Edit2, Save, Loader2, AlertCircle, CheckCircle2, History, Building2, Clock } from "lucide-react";
+import { updateCustomerDetails, getCustomerTransactionHistory } from "@/app/actions/transaction";
 import { useRouter } from "next/navigation";
 
 interface CustomerDetailsModalProps {
@@ -18,6 +18,8 @@ export default function CustomerDetailsModal({ customer, onClose }: CustomerDeta
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [success, setSuccess] = useState("");
+  const [history, setHistory] = useState<any[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(true);
 
   const [formData, setFormData] = useState({
     fullName: customer.fullName === "N/A" ? "" : (customer.fullName || ""),
@@ -31,10 +33,24 @@ export default function CustomerDetailsModal({ customer, onClose }: CustomerDeta
   useEffect(() => {
     setMounted(true);
     document.body.style.overflow = "hidden";
+
+    let active = true;
+    setHistoryLoading(true);
+    getCustomerTransactionHistory(customer.id, customer.aadhaarNumber)
+      .then((res) => {
+        if (active && res.success) {
+          setHistory(res.transactions || []);
+        }
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+
     return () => {
+      active = false;
       document.body.style.overflow = "unset";
     };
-  }, []);
+  }, [customer.id, customer.aadhaarNumber]);
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -86,7 +102,7 @@ export default function CustomerDetailsModal({ customer, onClose }: CustomerDeta
 
   return createPortal(
     <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
-      <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-2xl shadow-2xl relative animate-in zoom-in-95 duration-200 border border-slate-100 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]">
+      <div className="bg-white dark:bg-slate-900 rounded-3xl w-full max-w-3xl shadow-2xl relative animate-in zoom-in-95 duration-200 border border-slate-100 dark:border-slate-800 overflow-hidden flex flex-col max-h-[90vh]">
         {/* Header */}
         <div className="p-5 sm:p-8 bg-slate-50/50 dark:bg-slate-800/30 border-b border-slate-100 dark:border-slate-800 relative shrink-0">
           <div className="absolute top-6 right-6 flex items-center gap-2 z-10">
@@ -331,8 +347,77 @@ export default function CustomerDetailsModal({ customer, onClose }: CustomerDeta
               </div>
             </div>
 
+            {/* Transaction History (All Branches) */}
+            <div className="md:col-span-2 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-xs sm:text-sm font-bold text-slate-400 uppercase tracking-widest flex items-center gap-2">
+                  <History className="w-4 h-4" /> Transaction History (All Branches)
+                </h3>
+                {!historyLoading && (
+                  <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-primary/10 text-primary">
+                    {history.length} {history.length === 1 ? "Transaction" : "Transactions"}
+                  </span>
+                )}
+              </div>
+
+              {historyLoading ? (
+                <div className="p-6 rounded-xl bg-slate-50 dark:bg-slate-800/50 flex items-center justify-center gap-2 text-xs text-slate-500">
+                  <Loader2 className="w-4 h-4 animate-spin text-primary" />
+                  Loading history across all branches...
+                </div>
+              ) : history.length > 0 ? (
+                <div className="space-y-3 max-h-80 overflow-y-auto pr-1 custom-scrollbar">
+                  {history.map((tx) => (
+                    <div
+                      key={tx.id}
+                      className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-100 dark:border-slate-700/70 flex items-center justify-between gap-4 shrink-0"
+                    >
+                      <div className="min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="text-xs sm:text-sm font-bold font-mono text-slate-900 dark:text-white">
+                            {tx.transactionNumber}
+                          </span>
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-semibold">
+                            <Building2 className="w-3 h-3 shrink-0" />
+                            {tx.branchName}
+                          </span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                          <span>{new Date(tx.createdAt).toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" })}</span>
+                          {Number(tx.goldWeight) > 0 && <span>• Gold: {Number(tx.goldWeight).toFixed(2)}g</span>}
+                          {Number(tx.silverWeight) > 0 && <span>• Silver: {Number(tx.silverWeight).toFixed(2)}g</span>}
+                          {tx.paymentMethod && <span className="uppercase">• {tx.paymentMethod}</span>}
+                        </div>
+                      </div>
+                      <div className="flex flex-col items-end gap-1 shrink-0 text-right">
+                        <span className="text-sm font-bold text-slate-900 dark:text-white">
+                          ₹{Number(tx.finalAmount || 0).toLocaleString("en-IN", { maximumFractionDigits: 2 })}
+                        </span>
+                        <span
+                          className={`text-[11px] font-bold flex items-center gap-1 ${
+                            tx.status === "COMPLETED"
+                              ? "text-green-600 dark:text-green-400"
+                              : tx.status === "CANCELLED"
+                              ? "text-red-500"
+                              : "text-amber-500"
+                          }`}
+                        >
+                          {tx.status === "COMPLETED" ? <CheckCircle2 className="w-3 h-3" /> : <Clock className="w-3 h-3" />}
+                          {tx.status}
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 text-center text-xs text-slate-500 italic">
+                  No transactions found for this customer across any branch.
+                </div>
+              )}
+            </div>
+
             {/* Fraud Details */}
-            {customer.isFraud && (
+            {Boolean(customer.isFraud) && (
               <div className="md:col-span-2 p-4 rounded-xl bg-red-50 dark:bg-red-900/10 border border-red-100 dark:border-red-900/30">
                 <h3 className="text-xs sm:text-sm font-bold text-red-600 mb-2 flex items-center gap-2">
                   <ShieldAlert className="w-4 h-4" /> Fraud Reason
