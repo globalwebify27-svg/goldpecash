@@ -135,12 +135,19 @@ export async function getRecentTransactions(branchId?: string) {
 
 export async function getCustomers(branchId?: string) {
   try {
+    const selectCols = `
+      c.id, c.customerCode, c.aadhaarNumber, c.aadhaarVerified, c.fullName,
+      c.dob, c.gender, c.mobile, c.alternateMobile, c.email, c.panNumber,
+      c.address, c.currentAddress, c.refName, c.refMobile, c.refRelation,
+      c.occupation, c.createdBy, c.branchId, c.createdAt, c.updatedAt,
+      c.isFraud, c.fraudReason,
+      COALESCE(SUM(t.finalAmount), 0) as totalAmount,
+      COUNT(t.id) as transactionCount,
+      GROUP_CONCAT(DISTINCT t.paymentMethod SEPARATOR ', ') as paymentMethods
+    `;
     const query = branchId
       ? `
-        SELECT c.*, 
-               COALESCE(SUM(t.finalAmount), 0) as totalAmount,
-               COUNT(t.id) as transactionCount,
-               GROUP_CONCAT(DISTINCT t.paymentMethod SEPARATOR ', ') as paymentMethods
+        SELECT ${selectCols}
         FROM Customer c
         LEFT JOIN \`Transaction\` t ON c.id = t.customerId AND t.status = 'COMPLETED'
         WHERE c.branchId = ?
@@ -148,10 +155,7 @@ export async function getCustomers(branchId?: string) {
         ORDER BY c.createdAt DESC
       `
       : `
-        SELECT c.*, 
-               COALESCE(SUM(t.finalAmount), 0) as totalAmount,
-               COUNT(t.id) as transactionCount,
-               GROUP_CONCAT(DISTINCT t.paymentMethod SEPARATOR ', ') as paymentMethods
+        SELECT ${selectCols}
         FROM Customer c
         LEFT JOIN \`Transaction\` t ON c.id = t.customerId AND t.status = 'COMPLETED'
         GROUP BY c.id
