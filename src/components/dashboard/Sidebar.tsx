@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { 
@@ -12,7 +13,8 @@ import {
   Settings,
   LogOut,
   PlusCircle,
-  MessageSquare
+  MessageSquare,
+  Loader2
 } from "lucide-react";
 import Image from "next/image";
 import { signOut } from "next-auth/react";
@@ -31,13 +33,24 @@ const sidebarLinks = [
 
 export default function Sidebar({ user, isMobile }: { user: any; isMobile?: boolean }) {
   const pathname = usePathname();
+  const [navigatingTo, setNavigatingTo] = useState<string | null>(null);
+
+  useEffect(() => {
+    setNavigatingTo(null);
+  }, [pathname]);
 
   const asideClasses = isMobile 
     ? "w-full flex flex-col h-full bg-transparent border-none" 
     : "w-64 glass border-r border-slate-200 dark:border-slate-800 hidden md:flex flex-col sticky top-0 h-screen";
 
   return (
-    <aside className={asideClasses}>
+    <>
+      {navigatingTo && (
+        <div className="fixed top-0 left-0 right-0 h-0.5 bg-primary/30 z-[9999] overflow-hidden pointer-events-none">
+          <div className="h-full w-1/2 bg-primary animate-pulse rounded-full" />
+        </div>
+      )}
+      <aside className={asideClasses}>
       {!isMobile && (
         <div className="p-6 border-b border-slate-200 dark:border-slate-800 flex items-center gap-3">
           <Image 
@@ -59,18 +72,27 @@ export default function Sidebar({ user, isMobile }: { user: any; isMobile?: bool
           if (link.role && user.role !== link.role) return null;
           
           const isActive = pathname === link.href;
+          const isLoading = navigatingTo === link.href;
           return (
             <Link
               key={link.name}
               href={link.href}
+              onClick={() => {
+                if (pathname !== link.href) {
+                  setNavigatingTo(link.href);
+                }
+              }}
               className={`flex items-center gap-3 px-4 py-3 rounded-xl transition-all duration-200 ${
                 isActive 
                   ? "bg-primary text-primary-foreground premium-shadow font-semibold" 
+                  : isLoading
+                  ? "bg-primary/10 text-primary font-semibold"
                   : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-900"
               }`}
             >
-              <link.icon className={`w-5 h-5 ${isActive ? "text-primary-foreground" : "text-slate-500"}`} />
-              {link.name}
+              <link.icon className={`w-5 h-5 ${isActive ? "text-primary-foreground" : isLoading ? "text-primary" : "text-slate-500"}`} />
+              <span className="flex-1">{link.name}</span>
+              {isLoading && <Loader2 className="w-4 h-4 animate-spin text-primary" />}
             </Link>
           );
         })}
@@ -86,5 +108,6 @@ export default function Sidebar({ user, isMobile }: { user: any; isMobile?: bool
         </button>
       </div>
     </aside>
+    </>
   );
 }

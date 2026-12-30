@@ -5,7 +5,7 @@ import { MessageSquare, Plus, X, RefreshCw } from "lucide-react";
 import { saveEnquiry } from "@/app/actions/enquiry";
 import { useRouter } from "next/navigation";
 
-export default function AddEnquiryButton({ branchId, userId }: any) {
+export default function AddEnquiryButton({ branchId, userId, branches = [], userRole }: { branchId?: string; userId?: string; branches?: any[]; userRole?: string }) {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [loading, setLoading] = useState(false);
   const router = useRouter();
@@ -14,6 +14,7 @@ export default function AddEnquiryButton({ branchId, userId }: any) {
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
   const [message, setMessage] = useState("");
+  const [selectedBranchId, setSelectedBranchId] = useState(branchId || branches[0]?.id || "");
   const [error, setError] = useState("");
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -36,7 +37,7 @@ export default function AddEnquiryButton({ branchId, userId }: any) {
         name,
         mobile,
         message,
-        branchId: branchId || "DEFAULT_BRANCH",
+        branchId: selectedBranchId || branchId || "DEFAULT_BRANCH",
         createdBy: userId || "SYSTEM"
       });
 
@@ -93,6 +94,28 @@ export default function AddEnquiryButton({ branchId, userId }: any) {
                   {error}
                 </div>
               )}
+
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold uppercase text-slate-500">Branch</label>
+                {userRole === "SUPER_ADMIN" && branches.length > 0 ? (
+                  <select
+                    value={selectedBranchId}
+                    onChange={(e) => setSelectedBranchId(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-950 outline-none text-xs focus:ring-2 focus:ring-primary focus:border-transparent transition-all font-semibold"
+                  >
+                    {branches.map((b: any) => (
+                      <option key={b.id} value={b.id}>{b.name}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <input
+                    type="text"
+                    disabled
+                    value={branches.find((b: any) => b.id === branchId)?.name || "My Branch"}
+                    className="w-full px-3 py-2 rounded-lg border border-slate-200 dark:border-slate-800 bg-slate-100 dark:bg-slate-800 text-slate-500 outline-none text-xs font-semibold cursor-not-allowed"
+                  />
+                )}
+              </div>
 
               <div className="space-y-1">
                 <label className="text-[10px] font-bold uppercase text-slate-500">Customer Name</label>

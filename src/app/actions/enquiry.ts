@@ -37,8 +37,8 @@ export async function saveEnquiry(data: { name: string, mobile: string, message:
 export async function updateEnquiryStatus(id: string, status: string) {
   try {
     await db.query(
-      "UPDATE Enquiry SET status = ?, updatedAt = NOW(3) WHERE id = ?",
-      [status, id]
+      "UPDATE Enquiry SET status = ?, nextFollowUpAt = CASE WHEN ? = 'PENDING' THEN NULL ELSE nextFollowUpAt END, updatedAt = NOW(3) WHERE id = ?",
+      [status, status, id]
     );
 
     revalidatePath("/dashboard");
@@ -46,6 +46,66 @@ export async function updateEnquiryStatus(id: string, status: string) {
     return { success: true };
   } catch (error: any) {
     console.error("Error updating enquiry status:", error);
+    return { success: false, error: error.message };
+  }
+}
+
+export async function logEnquiryFollowUp(
+  id: string,
+  data: {
+    note: string;
+    action: "SCHEDULE" | "COMPLETE";
+    nextFollowUpAt?: string;
+  }
+) {
+  try {
+    const session = await auth();
+    if (!session?.user) {
+      return { success: false, error: "Unauthorized" };
+    }
+
+    const note = data.note.trim();
+    if (!note) {
+      return { success: false, error: "Please enter what the customer said." };
+    }
+
+    if (data.action === "SCHEDULE") {
+      if (!data.nextFollowUpAt) {
+        return { success: false, error: "Please select the next follow-up date and time." };
+      }
+      const nextDate = new Date(data.nextFollowUpAt);
+      if (isNaN(nextDate.getTime())) {
+        return { success: false, error: "Invalid follow-up date." };
+      }
+
+      await db.query(
+        `UPDATE Enquiry
+         SET status = 'FOLLOW_UP_SCHEDULED',
+             followUpNote = ?,
+             nextFollowUpAt = ?,
+             lastFollowedUpAt = NOW(3),
+             updatedAt = NOW(3)
+         WHERE id = ?`,
+        [note, nextDate, id]
+      );
+    } else {
+      await db.query(
+        `UPDATE Enquiry
+         SET status = 'FOLLOWED_UP',
+             followUpNote = ?,
+             nextFollowUpAt = NULL,
+             lastFollowedUpAt = NOW(3),
+             updatedAt = NOW(3)
+         WHERE id = ?`,
+        [note, id]
+      );
+    }
+
+    revalidatePath("/dashboard");
+    revalidatePath("/enquiries");
+    return { success: true };
+  } catch (error: any) {
+    console.error("Error logging enquiry follow-up:", error);
     return { success: false, error: error.message };
   }
 }

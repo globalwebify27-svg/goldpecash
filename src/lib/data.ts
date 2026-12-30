@@ -38,7 +38,9 @@ export async function getDashboardStats(branchId?: string) {
           COALESCE(SUM(CASE WHEN gi.goldType = 'GOLD' THEN gi.grossWeight ELSE 0 END), 0) as goldWeight,
           COALESCE(SUM(CASE WHEN gi.goldType = 'GOLD' AND t.createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN gi.grossWeight ELSE 0 END), 0) as prevGoldWeight,
           COALESCE(SUM(CASE WHEN gi.goldType = 'SILVER' THEN gi.grossWeight ELSE 0 END), 0) as silverWeight,
-          COALESCE(SUM(CASE WHEN gi.goldType = 'SILVER' AND t.createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN gi.grossWeight ELSE 0 END), 0) as prevSilverWeight
+          COALESCE(SUM(CASE WHEN gi.goldType = 'SILVER' AND t.createdAt < DATE_SUB(NOW(), INTERVAL 24 HOUR) THEN gi.grossWeight ELSE 0 END), 0) as prevSilverWeight,
+          COALESCE(SUM(CASE WHEN gi.goldType = 'GOLD' THEN gi.finalValue * (1 - LEAST(3, GREATEST(0, COALESCE(t.lessPercent, 0))) / 100) ELSE 0 END), 0) as goldAmount,
+          COALESCE(SUM(CASE WHEN gi.goldType = 'SILVER' THEN gi.finalValue * (1 - LEAST(3, GREATEST(0, COALESCE(t.lessPercent, 0))) / 100) ELSE 0 END), 0) as silverAmount
         FROM GoldItem gi
         JOIN Transaction t ON gi.transactionId = t.id
         WHERE t.status = 'COMPLETED' ${metalBranchWhere}`,
@@ -66,6 +68,21 @@ export async function getDashboardStats(branchId?: string) {
     const prevSilverWeight = Number(metalRows[0]?.prevSilverWeight || 0);
     const silverWeightGrowth = calcGrowth(silverWeight, prevSilverWeight);
 
+    const formatINR = (val: number) =>
+      val.toLocaleString('en-IN', {
+        maximumFractionDigits: 0,
+        style: 'currency',
+        currency: 'INR',
+      });
+
+    const rawGoldAmount = Number(metalRows[0]?.goldAmount || 0);
+    const rawSilverAmount = Number(metalRows[0]?.silverAmount || 0);
+    const rawOtherAmount = totalPayout - (rawGoldAmount + rawSilverAmount);
+
+    const goldAmount = formatINR(rawGoldAmount);
+    const silverAmount = formatINR(rawSilverAmount);
+    const otherAmount = formatINR(rawOtherAmount);
+
     return {
       totalCustomers: totalCustomers || 0,
       customerGrowth: customerGrowth.toFixed(1),
@@ -73,13 +90,12 @@ export async function getDashboardStats(branchId?: string) {
       weightGrowth: weightGrowth.toFixed(1),
       goldWeight: goldWeight.toFixed(2),
       goldWeightGrowth: goldWeightGrowth.toFixed(1),
+      goldAmount,
       silverWeight: silverWeight.toFixed(2),
       silverWeightGrowth: silverWeightGrowth.toFixed(1),
-      totalPayout: (totalPayout || 0).toLocaleString('en-IN', {
-        maximumFractionDigits: 0,
-        style: 'currency',
-        currency: 'INR',
-      }),
+      silverAmount,
+      otherAmount,
+      totalPayout: formatINR(totalPayout || 0),
       payoutGrowth: payoutGrowth.toFixed(1),
     };
   } catch (error) {
@@ -91,8 +107,11 @@ export async function getDashboardStats(branchId?: string) {
       weightGrowth: "0",
       goldWeight: "0.00",
       goldWeightGrowth: "0",
+      goldAmount: "₹0",
       silverWeight: "0.00",
       silverWeightGrowth: "0",
+      silverAmount: "₹0",
+      otherAmount: "₹0",
       totalPayout: "₹0",
       payoutGrowth: "0",
     };
@@ -266,7 +285,9 @@ export async function getAllTransactions(branchId?: string) {
         gi_agg.ornaments,
         gi_agg.purities,
         COALESCE(gi_agg.goldWeight, 0) as goldWeight,
-        COALESCE(gi_agg.silverWeight, 0) as silverWeight
+        COALESCE(gi_agg.silverWeight, 0) as silverWeight,
+        COALESCE(gi_agg.goldAmount, 0) * (1 - LEAST(3, GREATEST(0, COALESCE(t.lessPercent, 0))) / 100) as goldAmount,
+        COALESCE(gi_agg.silverAmount, 0) * (1 - LEAST(3, GREATEST(0, COALESCE(t.lessPercent, 0))) / 100) as silverAmount
       FROM Transaction t
       LEFT JOIN Customer c ON t.customerId = c.id
       LEFT JOIN Branch b ON t.branchId = b.id
@@ -276,7 +297,9 @@ export async function getAllTransactions(branchId?: string) {
           GROUP_CONCAT(CONCAT(ornamentName, ' (', goldType, ')') SEPARATOR ', ') as ornaments,
           GROUP_CONCAT(CONCAT(purity, '%') SEPARATOR ', ') as purities,
           SUM(CASE WHEN goldType = 'GOLD' THEN grossWeight ELSE 0 END) as goldWeight,
-          SUM(CASE WHEN goldType = 'SILVER' THEN grossWeight ELSE 0 END) as silverWeight
+          SUM(CASE WHEN goldType = 'SILVER' THEN grossWeight ELSE 0 END) as silverWeight,
+          SUM(CASE WHEN goldType = 'GOLD' THEN finalValue ELSE 0 END) as goldAmount,
+          SUM(CASE WHEN goldType = 'SILVER' THEN finalValue ELSE 0 END) as silverAmount
         FROM GoldItem
         GROUP BY transactionId
       ) gi_agg ON gi_agg.transactionId = t.id
@@ -357,9 +380,16 @@ export async function getMonthlyRevenue(branchId?: string) {
 
 export async function getEnquiries(branchId?: string) {
   try {
-    const whereClause = branchId ? "WHERE branchId = ?" : "";
+    const whereClause = branchId ? "WHERE e.branchId = ?" : "";
     const params = branchId ? [branchId] : [];
-    const [rows] = await db.query(`SELECT * FROM Enquiry ${whereClause} ORDER BY createdAt DESC`, params);
+    const [rows] = await db.query(
+      `SELECT e.*, COALESCE(b.name, 'Main Branch') as branchName
+       FROM Enquiry e
+       LEFT JOIN Branch b ON e.branchId COLLATE utf8mb4_unicode_ci = b.id COLLATE utf8mb4_unicode_ci
+       ${whereClause}
+       ORDER BY e.createdAt DESC`,
+      params
+    );
     return rows as any[];
   } catch (error) {
     console.error("Error fetching enquiries:", error);

@@ -1,17 +1,28 @@
 "use client";
 
 import { useState, useEffect } from "react";
-import { MessageSquare, Search, Phone, Check, RefreshCw, User, Calendar, Pencil, Trash2, X, Loader2 } from "lucide-react";
-import { updateEnquiryStatus, updateEnquiry, deleteEnquiry } from "@/app/actions/enquiry";
+import { MessageSquare, Search, Phone, Check, RefreshCw, User, Calendar, Pencil, Trash2, X, Loader2, CalendarClock, Building2 } from "lucide-react";
+import { updateEnquiryStatus, updateEnquiry, deleteEnquiry, logEnquiryFollowUp } from "@/app/actions/enquiry";
 
 export default function EnquirySection({ enquiries: initialEnquiries, userRole }: { enquiries: any[]; userRole?: string }) {
   const [enquiries, setEnquiries] = useState(initialEnquiries || []);
-  const [filter, setFilter] = useState<"ALL" | "PENDING" | "FOLLOWED_UP">("PENDING");
+  const [filter, setFilter] = useState<"ALL" | "PENDING" | "FOLLOW_UP_SCHEDULED" | "FOLLOWED_UP">("PENDING");
   const [search, setSearch] = useState("");
   const [editingEnquiry, setEditingEnquiry] = useState<any>(null);
   const [editForm, setEditForm] = useState({ name: "", mobile: "", message: "" });
   const [savingEdit, setSavingEdit] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [followUpEnquiry, setFollowUpEnquiry] = useState<any>(null);
+  const [followUpForm, setFollowUpForm] = useState<{
+    note: string;
+    action: "SCHEDULE" | "COMPLETE";
+    nextFollowUpAt: string;
+  }>({
+    note: "",
+    action: "SCHEDULE",
+    nextFollowUpAt: "",
+  });
+  const [savingFollowUp, setSavingFollowUp] = useState(false);
 
   // Sync state with server props when they change (e.g., after router.refresh())
   useEffect(() => {
@@ -85,12 +96,61 @@ export default function EnquirySection({ enquiries: initialEnquiries, userRole }
     }
   };
 
+  const openFollowUpModal = (enq: any) => {
+    setFollowUpEnquiry(enq);
+    const defaultNext = enq.nextFollowUpAt
+      ? new Date(new Date(enq.nextFollowUpAt).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16)
+      : "";
+    setFollowUpForm({
+      note: enq.followUpNote || "",
+      action: enq.status === "FOLLOW_UP_SCHEDULED" ? "SCHEDULE" : "SCHEDULE",
+      nextFollowUpAt: defaultNext,
+    });
+  };
+
+  const handleSaveFollowUp = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!followUpEnquiry) return;
+    setSavingFollowUp(true);
+    try {
+      const res = await logEnquiryFollowUp(followUpEnquiry.id, followUpForm);
+      if (res.success) {
+        const nextStatus = followUpForm.action === "SCHEDULE" ? "FOLLOW_UP_SCHEDULED" : "FOLLOWED_UP";
+        setEnquiries(enquiries.map((enq: any) =>
+          enq.id === followUpEnquiry.id
+            ? {
+                ...enq,
+                status: nextStatus,
+                followUpNote: followUpForm.note.trim(),
+                nextFollowUpAt: followUpForm.action === "SCHEDULE" ? new Date(followUpForm.nextFollowUpAt).toISOString() : null,
+                lastFollowedUpAt: new Date().toISOString(),
+              }
+            : enq
+        ));
+        setFollowUpEnquiry(null);
+      } else {
+        alert(res.error || "Failed to save follow-up");
+      }
+    } catch (err) {
+      console.error(err);
+      alert("Error saving follow-up");
+    } finally {
+      setSavingFollowUp(false);
+    }
+  };
+
+  const pendingCount = enquiries.filter((e: any) => e.status === "PENDING").length;
+  const scheduledCount = enquiries.filter((e: any) => e.status === "FOLLOW_UP_SCHEDULED").length;
+  const followedUpCount = enquiries.filter((e: any) => e.status === "FOLLOWED_UP").length;
+
   const filteredEnquiries = enquiries.filter((enq: any) => {
     const matchesFilter = filter === "ALL" ? true : enq.status === filter;
     const matchesSearch = 
       enq.name.toLowerCase().includes(search.toLowerCase()) ||
       enq.mobile.includes(search) ||
-      enq.message.toLowerCase().includes(search.toLowerCase());
+      enq.message.toLowerCase().includes(search.toLowerCase()) ||
+      (enq.followUpNote || "").toLowerCase().includes(search.toLowerCase()) ||
+      (enq.branchName || "").toLowerCase().includes(search.toLowerCase());
     return matchesFilter && matchesSearch;
   });
 
@@ -111,22 +171,30 @@ export default function EnquirySection({ enquiries: initialEnquiries, userRole }
 
       {/* Filters and Search */}
       <div className="flex flex-col sm:flex-row gap-4 items-center justify-between">
-        <div className="flex bg-slate-100 dark:bg-slate-900 p-0.5 rounded-lg w-full sm:w-auto">
+        <div className="flex flex-wrap bg-slate-100 dark:bg-slate-900 p-0.5 rounded-lg w-full sm:w-auto gap-0.5">
           {[
-            { id: "PENDING", label: "Pending" },
-            { id: "FOLLOWED_UP", label: "Followed Up" },
-            { id: "ALL", label: "All Enquiries" }
+            { id: "PENDING", label: "Pending", count: pendingCount },
+            { id: "FOLLOW_UP_SCHEDULED", label: "Pending Follow-ups", count: scheduledCount },
+            { id: "FOLLOWED_UP", label: "Followed Up", count: followedUpCount },
+            { id: "ALL", label: "All Enquiries", count: enquiries.length }
           ].map((tab) => (
             <button
               key={tab.id}
               onClick={() => setFilter(tab.id as any)}
-              className={`flex-1 sm:flex-initial py-1.5 px-3 rounded-md text-xs font-semibold transition-all ${
+              className={`flex-1 sm:flex-initial py-1.5 px-3 rounded-md text-xs font-semibold transition-all flex items-center justify-center gap-1.5 ${
                 filter === tab.id
                   ? "bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm"
                   : "text-slate-500 hover:text-slate-900 dark:hover:text-slate-100"
               }`}
             >
-              {tab.label}
+              <span>{tab.label}</span>
+              <span className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                filter === tab.id
+                  ? "bg-primary/15 text-primary"
+                  : "bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+              }`}>
+                {tab.count}
+              </span>
             </button>
           ))}
         </div>
@@ -167,9 +235,31 @@ export default function EnquirySection({ enquiries: initialEnquiries, userRole }
                       <Phone className="w-3 h-3 text-slate-400" />
                       {enq.mobile}
                     </p>
+                    {enq.branchName && (
+                      <p className="text-[10px] text-slate-400 flex items-center gap-1 mt-1">
+                        <Building2 className="w-3 h-3" />
+                        {enq.branchName}
+                      </p>
+                    )}
                   </td>
-                  <td className="py-4 px-4 max-w-xs md:max-w-sm truncate whitespace-pre-wrap text-slate-600 dark:text-slate-350">
-                    {enq.message}
+                  <td className="py-4 px-4 max-w-xs md:max-w-sm whitespace-pre-wrap text-slate-600 dark:text-slate-350 space-y-1.5">
+                    <p>{enq.message}</p>
+                    {enq.followUpNote && (
+                      <p className="text-[11px] bg-slate-100 dark:bg-slate-800/70 px-2.5 py-1.5 rounded-lg text-slate-700 dark:text-slate-300 border border-slate-200/60 dark:border-slate-700/60">
+                        <span className="font-bold text-slate-500 dark:text-slate-400">Customer said: </span>
+                        {enq.followUpNote}
+                      </p>
+                    )}
+                    {enq.nextFollowUpAt && (
+                      <p className={`text-[11px] font-semibold flex items-center gap-1 ${
+                        new Date(enq.nextFollowUpAt) <= new Date()
+                          ? "text-red-500"
+                          : "text-primary"
+                      }`}>
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        Next follow-up: {new Date(enq.nextFollowUpAt).toLocaleString("en-IN", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" })}
+                      </p>
+                    )}
                   </td>
                   <td className="py-4 px-4 text-slate-500 whitespace-nowrap">
                     <span className="flex items-center gap-1">
@@ -181,20 +271,26 @@ export default function EnquirySection({ enquiries: initialEnquiries, userRole }
                     <span className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-bold ${
                       enq.status === "PENDING"
                         ? "bg-amber-50 text-amber-600 dark:bg-amber-950/20"
+                        : enq.status === "FOLLOW_UP_SCHEDULED"
+                        ? "bg-blue-50 text-blue-600 dark:bg-blue-950/20"
                         : "bg-green-50 text-green-600 dark:bg-green-950/20"
                     }`}>
-                      {enq.status === "PENDING" ? "Pending" : "Followed Up"}
+                      {enq.status === "PENDING"
+                        ? "Pending"
+                        : enq.status === "FOLLOW_UP_SCHEDULED"
+                        ? "Follow-up Scheduled"
+                        : "Followed Up"}
                     </span>
                   </td>
                   <td className="py-4 px-4 text-right">
                     <div className="flex items-center justify-end gap-1.5">
-                      {enq.status === "PENDING" ? (
+                      {enq.status !== "FOLLOWED_UP" ? (
                         <button
-                          onClick={() => handleUpdateStatus(enq.id, "FOLLOWED_UP")}
-                          className="py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:border-green-500 hover:text-green-500 hover:bg-green-50/10 font-bold transition-all text-[10px] flex items-center justify-center gap-1.5"
+                          onClick={() => openFollowUpModal(enq)}
+                          className="py-1 px-2.5 rounded-lg border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-300 hover:border-primary hover:text-primary font-bold transition-all text-[10px] flex items-center justify-center gap-1.5"
                         >
-                          <Check className="w-3.5 h-3.5" />
-                          Mark Followed Up
+                          <CalendarClock className="w-3.5 h-3.5" />
+                          Follow Up
                         </button>
                       ) : (
                         <button
@@ -241,6 +337,100 @@ export default function EnquirySection({ enquiries: initialEnquiries, userRole }
         </table>
       </div>
     </div>
+
+    {followUpEnquiry && (
+      <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
+        <div className="bg-white dark:bg-slate-900 rounded-2xl w-full max-w-md shadow-2xl border border-slate-100 dark:border-slate-800 overflow-hidden animate-in zoom-in-95 duration-200">
+          <div className="p-5 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+            <div>
+              <h3 className="font-bold text-base text-slate-900 dark:text-white">Log Follow-up</h3>
+              <p className="text-xs text-slate-500">{followUpEnquiry.name} • {followUpEnquiry.mobile}</p>
+            </div>
+            <button
+              onClick={() => setFollowUpEnquiry(null)}
+              className="p-1.5 text-slate-400 hover:text-slate-900 dark:hover:text-white rounded-lg transition-colors"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <form onSubmit={handleSaveFollowUp} className="p-5 space-y-4">
+            <div className="space-y-1">
+              <label className="text-[10px] font-bold uppercase text-slate-500">What Customer Said (Follow-up Note)</label>
+              <textarea
+                rows={3}
+                required
+                placeholder="e.g., Customer asked to call tomorrow after 2 PM, will bring bill..."
+                value={followUpForm.note}
+                onChange={(e) => setFollowUpForm({ ...followUpForm, note: e.target.value })}
+                className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-sm outline-none focus:ring-2 focus:ring-primary"
+              />
+            </div>
+
+            <div className="space-y-2">
+              <label className="text-[10px] font-bold uppercase text-slate-500">Outcome</label>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setFollowUpForm({ ...followUpForm, action: "SCHEDULE" })}
+                  className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                    followUpForm.action === "SCHEDULE"
+                      ? "border-primary bg-primary/10 text-primary"
+                      : "border-slate-200 dark:border-slate-800 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  <CalendarClock className="w-3.5 h-3.5" />
+                  Schedule Next
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setFollowUpForm({ ...followUpForm, action: "COMPLETE" })}
+                  className={`py-2 px-3 rounded-xl border text-xs font-bold transition-all flex items-center justify-center gap-1.5 ${
+                    followUpForm.action === "COMPLETE"
+                      ? "border-green-500 bg-green-500/10 text-green-600 dark:text-green-400"
+                      : "border-slate-200 dark:border-slate-800 text-slate-500 hover:bg-slate-50 dark:hover:bg-slate-800"
+                  }`}
+                >
+                  <Check className="w-3.5 h-3.5" />
+                  Mark Followed Up
+                </button>
+              </div>
+            </div>
+
+            {followUpForm.action === "SCHEDULE" && (
+              <div className="space-y-1">
+                <label className="text-[10px] font-bold uppercase text-slate-500">Next Follow-up Date & Time</label>
+                <input
+                  type="datetime-local"
+                  required
+                  value={followUpForm.nextFollowUpAt}
+                  onChange={(e) => setFollowUpForm({ ...followUpForm, nextFollowUpAt: e.target.value })}
+                  className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 text-sm outline-none focus:ring-2 focus:ring-primary"
+                />
+              </div>
+            )}
+
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setFollowUpEnquiry(null)}
+                disabled={savingFollowUp}
+                className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 text-xs font-semibold hover:bg-slate-50 dark:hover:bg-slate-800 transition-all"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={savingFollowUp}
+                className="btn-primary px-4 py-2 text-xs flex items-center gap-1.5"
+              >
+                {savingFollowUp && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                {savingFollowUp ? "Saving..." : followUpForm.action === "SCHEDULE" ? "Schedule Follow-up" : "Complete Follow-up"}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    )}
 
     {editingEnquiry && (
       <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">

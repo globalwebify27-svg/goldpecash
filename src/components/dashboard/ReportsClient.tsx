@@ -106,6 +106,14 @@ export default function ReportsClient({
   const filteredSilverWeight = completedFilteredTxns
     .reduce((sum, tx) => sum + (parseFloat(tx.silverWeight) || 0), 0);
 
+  const filteredGoldAmount = completedFilteredTxns
+    .reduce((sum, tx) => sum + (parseFloat(tx.goldAmount) || 0), 0);
+
+  const filteredSilverAmount = completedFilteredTxns
+    .reduce((sum, tx) => sum + (parseFloat(tx.silverAmount) || 0), 0);
+
+  const filteredOtherAmount = filteredTotalPayout - (filteredGoldAmount + filteredSilverAmount);
+
   const filteredTotalTxns = filteredTxns.length;
   
   const completedTxns = filteredTxns.filter(tx => tx.status === "COMPLETED").length;
@@ -169,12 +177,59 @@ export default function ReportsClient({
     document.body.removeChild(link);
   };
 
-  // Get active revenue data based on timeframe
-  const revenueData = timeframe === "daily" 
-    ? dailyRevenue 
-    : timeframe === "weekly" 
-      ? weeklyRevenue 
-      : monthlyRevenue;
+  // Get active revenue data based on timeframe & active branch/date filters
+  const buildScopedRevenue = () => {
+    const now = new Date();
+    const map = new Map<string, { label: string; amount: number; sortKey: number }>();
+
+    const getWeekNumber = (d: Date) => {
+      const firstJan = new Date(d.getFullYear(), 0, 1);
+      const days = Math.floor((d.getTime() - firstJan.getTime()) / 86400000);
+      return Math.ceil((days + firstJan.getDay() + 1) / 7);
+    };
+
+    for (const tx of completedFilteredTxns) {
+      const d = new Date(tx.createdAt);
+      if (isNaN(d.getTime())) continue;
+
+      if (timeframe === "daily") {
+        if (dateRangeOption === "ALL" && d < new Date(now.getTime() - 7 * 86400000)) continue;
+        const key = d.toISOString().slice(0, 10);
+        const label = d.toLocaleDateString("en-IN", { day: "2-digit", month: "short" });
+        const cur = map.get(key) || { label, amount: 0, sortKey: new Date(key).getTime() };
+        cur.amount += parseFloat(tx.finalAmount) || 0;
+        map.set(key, cur);
+      } else if (timeframe === "weekly") {
+        if (dateRangeOption === "ALL" && d < new Date(now.getTime() - 56 * 86400000)) continue;
+        const wk = getWeekNumber(d);
+        const key = `${d.getFullYear()}-W${wk}`;
+        const label = `Week ${wk}`;
+        const cur = map.get(key) || { label, amount: 0, sortKey: d.getFullYear() * 100 + wk };
+        cur.amount += parseFloat(tx.finalAmount) || 0;
+        map.set(key, cur);
+      } else {
+        if (dateRangeOption === "ALL" && d < new Date(now.getFullYear(), now.getMonth() - 5, 1)) continue;
+        const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+        const label = d.toLocaleDateString("en-IN", { month: "short" });
+        const cur = map.get(key) || { label, amount: 0, sortKey: d.getFullYear() * 100 + d.getMonth() };
+        cur.amount += parseFloat(tx.finalAmount) || 0;
+        map.set(key, cur);
+      }
+    }
+
+    return Array.from(map.values())
+      .sort((a, b) => a.sortKey - b.sortKey)
+      .map(({ label, amount }) => ({ label, amount }));
+  };
+
+  const revenueData =
+    selectedBranch === "ALL" && dateRangeOption === "ALL"
+      ? timeframe === "daily"
+        ? dailyRevenue
+        : timeframe === "weekly"
+        ? weeklyRevenue
+        : monthlyRevenue
+      : buildScopedRevenue();
 
   // Find max value for SVG chart scaling
   const maxAmount = Math.max(...revenueData.map(d => parseFloat(d.amount) || 0), 1000);
@@ -299,6 +354,9 @@ export default function ReportsClient({
           <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
             ₹{(filteredTotalPayout).toLocaleString('en-IN', { maximumFractionDigits: 0 })}
           </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 font-medium">
+            Gold: ₹{filteredGoldAmount.toLocaleString('en-IN', { maximumFractionDigits: 0 })} • Silver: ₹{filteredSilverAmount.toLocaleString('en-IN', { maximumFractionDigits: 0 })} • Extra: ₹{filteredOtherAmount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          </p>
         </div>
 
         {/* Gold Purchased */}
@@ -321,6 +379,9 @@ export default function ReportsClient({
           <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
             {filteredGoldWeight.toFixed(2)}g
           </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 font-medium">
+            Payout: ₹{filteredGoldAmount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          </p>
         </div>
 
         {/* Silver Purchased */}
@@ -343,6 +404,9 @@ export default function ReportsClient({
           <h3 className="text-2xl font-bold text-slate-900 dark:text-white mt-1">
             {filteredSilverWeight.toFixed(2)}g
           </h3>
+          <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 font-medium">
+            Payout: ₹{filteredSilverAmount.toLocaleString('en-IN', { maximumFractionDigits: 0 })}
+          </p>
         </div>
 
         {/* Total Transactions */}
@@ -500,8 +564,8 @@ export default function ReportsClient({
           </div>
 
           <div className="space-y-5 flex-1 overflow-y-auto max-h-60 custom-scrollbar pr-1">
-            {branches.map(branch => {
-              const branchTxns = transactions.filter(t => t.branchId === branch.id);
+            {(selectedBranch === "ALL" ? branches : branches.filter(b => b.id === selectedBranch)).map(branch => {
+              const branchTxns = filteredTxns.filter(t => t.branchId === branch.id);
               const branchCompletedTxns = branchTxns.filter(t => t.status === "COMPLETED");
               const branchPayout = branchCompletedTxns
                 .reduce((s, t) => s + (parseFloat(t.finalAmount) || 0), 0);
@@ -511,7 +575,7 @@ export default function ReportsClient({
                 .reduce((s, t) => s + (parseFloat(t.silverWeight) || 0), 0);
 
               const percent = filteredTotalPayout > 0 
-                ? ((branchPayout / filteredTotalPayout) * 100).toFixed(0) 
+                ? Math.min(100, Math.round((branchPayout / filteredTotalPayout) * 100)).toString()
                 : "0";
 
               return (

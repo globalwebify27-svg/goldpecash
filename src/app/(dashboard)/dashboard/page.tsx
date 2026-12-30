@@ -9,7 +9,7 @@ import {
   CheckCircle2
 } from "lucide-react";
 import { auth } from "@/auth";
-import { getDashboardStats, getRecentTransactions, getMonthlyRevenue, getDailyRevenue, getWeeklyRevenue } from "@/lib/data";
+import { getDashboardStats, getRecentTransactions, getMonthlyRevenue, getDailyRevenue, getWeeklyRevenue, getBranches } from "@/lib/data";
 import RevenueChart from "@/components/dashboard/RevenueChart";
 import AddEnquiryButton from "@/components/dashboard/AddEnquiryButton";
 
@@ -25,10 +25,11 @@ export default async function DashboardPage() {
   const statsData = await getDashboardStats(filterBranchId);
   const recentTransactions = await getRecentTransactions(filterBranchId);
   
-  const [daily, weekly, monthly] = await Promise.all([
+  const [daily, weekly, monthly, branches] = await Promise.all([
     getDailyRevenue(filterBranchId),
     getWeeklyRevenue(filterBranchId),
-    getMonthlyRevenue(filterBranchId)
+    getMonthlyRevenue(filterBranchId),
+    getBranches(),
   ]);
 
   const revenueData = { daily, weekly, monthly };
@@ -44,6 +45,7 @@ export default async function DashboardPage() {
     { 
       name: "Gold Purchased", 
       value: `${statsData.goldWeight} g`, 
+      subValue: `Payout: ${statsData.goldAmount}`,
       change: `${parseFloat(statsData.goldWeightGrowth) >= 0 ? '+' : ''}${statsData.goldWeightGrowth}%`, 
       trendingUp: parseFloat(statsData.goldWeightGrowth) >= 0, 
       icon: Coins 
@@ -51,6 +53,7 @@ export default async function DashboardPage() {
     { 
       name: "Silver Purchased", 
       value: `${statsData.silverWeight} g`, 
+      subValue: `Payout: ${statsData.silverAmount}`,
       change: `${parseFloat(statsData.silverWeightGrowth) >= 0 ? '+' : ''}${statsData.silverWeightGrowth}%`, 
       trendingUp: parseFloat(statsData.silverWeightGrowth) >= 0, 
       icon: Gem 
@@ -58,6 +61,7 @@ export default async function DashboardPage() {
     { 
       name: "Total Payout", 
       value: statsData.totalPayout, 
+      subValue: `Gold: ${statsData.goldAmount} • Silver: ${statsData.silverAmount} • Extra: ${statsData.otherAmount}`,
       change: `${parseFloat(statsData.payoutGrowth) >= 0 ? '+' : ''}${statsData.payoutGrowth}%`, 
       trendingUp: parseFloat(statsData.payoutGrowth) >= 0, 
       icon: TrendingUp 
@@ -80,7 +84,7 @@ export default async function DashboardPage() {
             Welcome back! Here's what's happening at <span className="font-semibold text-slate-700 dark:text-slate-300">{branchName || "All Branches"}</span> today.
           </p>
         </div>
-        <AddEnquiryButton branchId={userBranchId} userId={session?.user?.id} />
+        <AddEnquiryButton branchId={userBranchId} userId={session?.user?.id} branches={branches} userRole={userRole} />
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
@@ -100,6 +104,9 @@ export default async function DashboardPage() {
             <div>
               <p className="text-slate-500 dark:text-slate-400 text-sm font-medium">{stat.name}</p>
               <p className="text-3xl font-bold text-slate-900 dark:text-white mt-1">{stat.value}</p>
+              {stat.subValue && (
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1.5 font-medium">{stat.subValue}</p>
+              )}
             </div>
             <div className="absolute -right-4 -bottom-4 w-24 h-24 bg-primary/5 rounded-full blur-2xl group-hover:bg-primary/10 transition-all"></div>
           </div>
