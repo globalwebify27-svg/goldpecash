@@ -5,7 +5,8 @@ import {
   getWeeklyRevenue, 
   getMonthlyRevenue, 
   getAllTransactions, 
-  getBranches 
+  getBranches,
+  getWalletData
 } from "@/lib/data";
 import ReportsClient from "@/components/dashboard/ReportsClient";
 
@@ -22,14 +23,16 @@ export default async function ReportsPage() {
     weeklyRevenue,
     monthlyRevenue,
     transactions,
-    branches
+    branches,
+    walletData
   ] = await Promise.all([
     getDashboardStats(filterBranchId),
     getDailyRevenue(filterBranchId),
     getWeeklyRevenue(filterBranchId),
     getMonthlyRevenue(filterBranchId),
     getAllTransactions(filterBranchId),
-    getBranches()
+    getBranches(filterBranchId),
+    getWalletData(filterBranchId)
   ]);
 
   return (
@@ -40,6 +43,7 @@ export default async function ReportsPage() {
       monthlyRevenue={monthlyRevenue}
       transactions={transactions}
       branches={branches}
+      walletLedger={walletData.ledger}
       userRole={userRole}
     />
   );

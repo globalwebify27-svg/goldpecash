@@ -6,8 +6,10 @@ import {
   ArrowUpRight, 
   ArrowDownRight,
   Clock,
-  CheckCircle2
+  CheckCircle2,
+  Wallet
 } from "lucide-react";
+import Link from "next/link";
 import { auth } from "@/auth";
 import { getDashboardStats, getRecentTransactions, getMonthlyRevenue, getDailyRevenue, getWeeklyRevenue, getBranches } from "@/lib/data";
 import RevenueChart from "@/components/dashboard/RevenueChart";
@@ -31,6 +33,11 @@ export default async function DashboardPage() {
     getMonthlyRevenue(filterBranchId),
     getBranches(),
   ]);
+
+  const walletBalance = (userRole === "SUPER_ADMIN"
+    ? branches
+    : branches.filter((b: any) => b.id === userBranchId)
+  ).reduce((sum: number, b: any) => sum + Number(b.walletBalance || 0), 0);
 
   const revenueData = { daily, weekly, monthly };
 
@@ -84,7 +91,19 @@ export default async function DashboardPage() {
             Welcome back! Here's what's happening at <span className="font-semibold text-slate-700 dark:text-slate-300">{branchName || "All Branches"}</span> today.
           </p>
         </div>
-        <AddEnquiryButton branchId={userBranchId} userId={session?.user?.id} branches={branches} userRole={userRole} />
+        <div className="flex items-center gap-3">
+          <Link
+            href="/wallet"
+            className="px-4 py-2 rounded-xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-xs font-bold flex items-center gap-2 hover:border-primary transition-all shadow-sm"
+          >
+            <Wallet className="w-4 h-4 text-primary" />
+            <span className="text-slate-500 dark:text-slate-400">Wallet:</span>
+            <span className={walletBalance < 0 ? "text-red-500" : "text-slate-900 dark:text-white"}>
+              ₹{walletBalance.toLocaleString("en-IN", { maximumFractionDigits: 0 })}
+            </span>
+          </Link>
+          <AddEnquiryButton branchId={userBranchId} userId={session?.user?.id} branches={branches} userRole={userRole} />
+        </div>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">

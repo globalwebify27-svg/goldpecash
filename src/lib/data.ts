@@ -396,3 +396,40 @@ export async function getEnquiries(branchId?: string) {
     return [];
   }
 }
+
+export async function getWalletData(branchId?: string) {
+  try {
+    const branchWhere = branchId ? "WHERE id = ?" : "";
+    const ledgerWhere = branchId ? "WHERE wt.branchId = ?" : "";
+    const params = branchId ? [branchId] : [];
+
+    const [[branches], [ledger]] = await Promise.all([
+      db.query(
+        `SELECT id, name, code, COALESCE(walletBalance, 0) as walletBalance FROM Branch ${branchWhere} ORDER BY name ASC`,
+        params
+      ),
+      db.query(
+        `SELECT
+          wt.*,
+          COALESCE(b.name, 'Unknown Branch') as branchName,
+          COALESCE(u.name, 'System') as createdByName,
+          t.transactionNumber
+        FROM WalletTransaction wt
+        LEFT JOIN Branch b ON wt.branchId COLLATE utf8mb4_unicode_ci = b.id COLLATE utf8mb4_unicode_ci
+        LEFT JOIN User u ON wt.createdBy COLLATE utf8mb4_unicode_ci = u.id COLLATE utf8mb4_unicode_ci
+        LEFT JOIN \`Transaction\` t ON wt.transactionId COLLATE utf8mb4_unicode_ci = t.id COLLATE utf8mb4_unicode_ci
+        ${ledgerWhere}
+        ORDER BY wt.createdAt DESC`,
+        params
+      ),
+    ]);
+
+    return {
+      branches: branches as any[],
+      ledger: ledger as any[],
+    };
+  } catch (error) {
+    console.error("Error fetching wallet data:", error);
+    return { branches: [], ledger: [] };
+  }
+}

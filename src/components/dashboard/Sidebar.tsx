@@ -14,6 +14,7 @@ import {
   LogOut,
   PlusCircle,
   MessageSquare,
+  Wallet,
   Loader2
 } from "lucide-react";
 import Image from "next/image";
@@ -24,6 +25,7 @@ const sidebarLinks = [
   { name: "Customers", href: "/customers", icon: Users },
   { name: "New Transaction", href: "/transactions/new", icon: PlusCircle },
   { name: "Transactions", href: "/transactions", icon: History },
+  { name: "Wallet", href: "/wallet", icon: Wallet },
   { name: "Enquiries", href: "/enquiries", icon: MessageSquare },
   { name: "Branches", href: "/branches", icon: MapPin, role: "SUPER_ADMIN" },
   { name: "Users", href: "/users", icon: UserCircle, role: "SUPER_ADMIN" },

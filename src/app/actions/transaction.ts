@@ -456,7 +456,38 @@ export async function saveTransactionSignature(transactionId: string, customerId
 
 export async function completeTransaction(transactionId: string) {
   try {
+    const [txRows] = await db.query(
+      "SELECT id, status, finalAmount, branchId, paymentMethod, transactionNumber, createdBy FROM `Transaction` WHERE id = ?",
+      [transactionId]
+    );
+    const txn = (txRows as any[])[0];
+
     await db.query("UPDATE `Transaction` SET status = 'COMPLETED', updatedAt = NOW(3) WHERE id = ?", [transactionId]);
+
+    // Deduct purchase payout from branch shop wallet (only on transition into COMPLETED)
+    if (txn && txn.status !== "COMPLETED" && Number(txn.finalAmount) > 0 && txn.branchId) {
+      const amount = Number(txn.finalAmount);
+      await db.query(
+        "UPDATE Branch SET walletBalance = COALESCE(walletBalance, 0) - ?, updatedAt = NOW(3) WHERE id = ?",
+        [amount, txn.branchId]
+      );
+      await db.query(
+        `INSERT INTO WalletTransaction (id, branchId, type, amount, paymentMode, note, transactionId, createdBy)
+         VALUES (?, ?, 'DEBIT', ?, ?, ?, ?, ?)`,
+        [
+          crypto.randomUUID(),
+          txn.branchId,
+          amount,
+          txn.paymentMethod || "CASH",
+          `Purchase Payout (${txn.transactionNumber})`,
+          txn.id,
+          txn.createdBy || "SYSTEM",
+        ]
+      );
+    }
+
+    revalidatePath("/wallet");
+    revalidatePath("/dashboard");
     return { success: true };
   } catch (error) {
     console.error("Error completing transaction:", error);
